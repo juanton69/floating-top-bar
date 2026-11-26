@@ -1,6 +1,6 @@
 # Floating Top Bar
 
-A GNOME Shell extension that floats the top bar. It leaves a gap around the bar, rounds the corners, makes the bar a little narrower, and can draw a soft shadow. The size of each of those is in the extension settings.
+A GNOME Shell extension that floats the top bar. It leaves a gap around the bar, rounds the corners, makes the bar a little narrower, and can draw a soft shadow. A slider sets how light or dark the bar background is. The size of each of those is in the extension settings.
 
 The clock stays centered, and the bar stays on the primary monitor. This is the normal top bar, not a separate dock.
 
@@ -21,8 +21,11 @@ gnome-extensions prefs floating-top-bar@juanton.local
 | Bottom margin | 8 px | Gap between the bar and maximized windows |
 | Corner radius | 14 px | Rounded corner size |
 | Shadow | On | Soft shadow under the bar |
+| Background | 0 | Slider from black (0) to white (100) |
 
-**Reset** restores those defaults. Changes apply immediately.
+**Reset** restores those defaults. Changes apply as soon as this version of the extension is loaded. The clock and status icons switch to dark text from 46 upward, so they stay readable on a light bar.
+
+The background color is drawn on the bar itself, so it covers Blur my Shell’s panel tint.
 
 If [Blur my Shell](https://github.com/aunetx/blur-my-shell) is installed and has a pipeline named `pipeline_top_bar`, the corner radius is copied onto that pipeline’s corner effect. Other pipelines, including the dock, are left alone.
 

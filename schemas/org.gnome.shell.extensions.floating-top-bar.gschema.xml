@@ -25,5 +25,11 @@
       <default>true</default>
       <summary>Draw a soft shadow under the bar</summary>
     </key>
+    <key name="background-lightness" type="i">
+      <default>0</default>
+      <range min="0" max="100"/>
+      <summary>How light or dark the bar background is</summary>
+      <description>0 is black and 100 is white. Text and icons switch color so they stay readable.</description>
+    </key>
   </schema>
 </schemalist>

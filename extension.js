@@ -9,6 +9,10 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const FIXED_THEME_NAME = 'FloatingTopBar';
+const LIGHT_TEXT_CLASS = 'floating-top-bar-light-text';
+const DARK_TEXT_CLASS = 'floating-top-bar-dark-text';
+// White text on this gray still clears a rough 4.5:1 contrast. Above it, use dark text.
+const DARK_TEXT_FROM = 46;
 const BLUR_UUID = 'blur-my-shell@aunetx';
 const USER_THEME_UUID = 'user-theme@gnome-shell-extensions.gcampax.github.com';
 const BLUR_WIDGET = 'bms-panel-blurred-widget';
@@ -177,6 +181,7 @@ export default class FloatingTopBarExtension extends Extension {
 
         Main.panel.style = this._originalPanelStyle;
         this._originalPanelStyle = null;
+        this._clearTextClasses();
 
         for (const [actor, style] of this._blurOriginalStyles ?? []) {
             try {
@@ -239,11 +244,17 @@ export default class FloatingTopBarExtension extends Extension {
         const shadow = this._settings.get_boolean('shadow')
             ? 'box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);'
             : 'box-shadow: none;';
+        const lightness = Math.min(100, Math.max(0, this._settings.get_int('background-lightness')));
+        const channel = Math.round(lightness * 255 / 100);
+        // Blur my Shell paints the panel with !important. An inline color
+        // without !important never wins, so the slider would do nothing.
+        const background =
+            `background-color: rgb(${channel}, ${channel}, ${channel}) !important;`;
         const css =
             `margin-top: ${top}px; margin-right: ${side}px; ` +
             `margin-bottom: ${bottom}px; margin-left: ${side}px; ` +
-            `border-radius: ${radius}px; ${shadow}`;
-        return {top, side, bottom, radius, css};
+            `border-radius: ${radius}px; ${shadow} ${background}`;
+        return {top, side, bottom, radius, lightness, css};
     }
 
     _marginsMatch() {
@@ -262,7 +273,7 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _apply(force = false) {
-        const {radius, css} = this._spec();
+        const {radius, lightness, css} = this._spec();
         const styleMatches = Main.panel.style === css;
         if (force || !styleMatches || !this._marginsMatch()) {
             // Assigning the same string is ignored, so clear it before
@@ -273,8 +284,26 @@ export default class FloatingTopBarExtension extends Extension {
             Main.panel.queue_relayout();
         }
 
+        this._applyTextContrast(lightness);
         this._styleBlurWidgets(radius);
         this._syncBlurRadius(radius);
+    }
+
+    _applyTextContrast(lightness) {
+        const darkText = lightness >= DARK_TEXT_FROM;
+        const add = darkText ? DARK_TEXT_CLASS : LIGHT_TEXT_CLASS;
+        const remove = darkText ? LIGHT_TEXT_CLASS : DARK_TEXT_CLASS;
+        if (Main.panel.has_style_class_name(remove))
+            Main.panel.remove_style_class_name(remove);
+        if (!Main.panel.has_style_class_name(add))
+            Main.panel.add_style_class_name(add);
+    }
+
+    _clearTextClasses() {
+        for (const name of [LIGHT_TEXT_CLASS, DARK_TEXT_CLASS]) {
+            if (Main.panel.has_style_class_name(name))
+                Main.panel.remove_style_class_name(name);
+        }
     }
 
     _styleBlurWidgets(radius) {

@@ -1,0 +1,45 @@
+/* The shell theme fixes the panel text color. These classes follow
+   the background slider so the clock and status icons stay readable. */
+
+#panel.floating-top-bar-light-text .panel-button,
+#panel.floating-top-bar-light-text .panel-button StLabel,
+#panel.floating-top-bar-light-text .system-status-icon {
+    color: #ffffff !important;
+}
+
+#panel.floating-top-bar-light-text .panel-button#panelActivities .workspace-dot {
+    background-color: #ffffff !important;
+}
+
+#panel.floating-top-bar-dark-text .panel-button,
+#panel.floating-top-bar-dark-text .panel-button StLabel,
+#panel.floating-top-bar-dark-text .system-status-icon {
+    color: #1c1c1e !important;
+}
+
+#panel.floating-top-bar-dark-text .panel-button:hover,
+#panel.floating-top-bar-dark-text .panel-button.clock-display:hover .clock {
+    box-shadow: inset 0 0 0 100px rgba(0, 0, 0, 0.08);
+}
+
+#panel.floating-top-bar-dark-text .panel-button:active,
+#panel.floating-top-bar-dark-text .panel-button:checked,
+#panel.floating-top-bar-dark-text .panel-button.clock-display:active .clock,
+#panel.floating-top-bar-dark-text .panel-button.clock-display:checked .clock {
+    box-shadow: inset 0 0 0 100px rgba(0, 0, 0, 0.16);
+}
+
+#panel.floating-top-bar-dark-text .panel-button#panelActivities .workspace-dot {
+    background-color: #1c1c1e !important;
+}
+
+#panel.floating-top-bar-light-text .panel-button.screen-recording-indicator,
+#panel.floating-top-bar-dark-text .panel-button.screen-recording-indicator,
+#panel.floating-top-bar-light-text .panel-button.screen-sharing-indicator,
+#panel.floating-top-bar-dark-text .panel-button.screen-sharing-indicator,
+#panel.floating-top-bar-light-text .panel-button.screen-recording-indicator StLabel,
+#panel.floating-top-bar-dark-text .panel-button.screen-recording-indicator StLabel,
+#panel.floating-top-bar-light-text .panel-button.screen-sharing-indicator StLabel,
+#panel.floating-top-bar-dark-text .panel-button.screen-sharing-indicator StLabel {
+    color: #fafafb !important;
+}
