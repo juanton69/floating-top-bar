@@ -3,6 +3,7 @@
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -108,38 +109,39 @@ function collectNamed(actor, name, found) {
 export default class FloatingTopBarExtension extends Extension {
     enable() {
         this._applyIdle = 0;
-        this._applyTimeout = 0;
-        this._startupId = 0;
+        this._applyForce = false;
+        this._settleGeneration = 0;
         this._panelBoxId = 0;
         this._blurOriginalStyles = new Map();
         this._settings = this.getSettings();
         this._originalPanelStyle = Main.panel.style;
         this._lookupCompanions();
 
-        this._settings.connectObject('changed', () => this._queueApply(), this);
+        this._settings.connectObject('changed', () => this._queueApply(false), this);
         this._extensionStateId = Main.extensionManager.connect(
             'extension-state-changed', () => {
-                const hadTheme = this._userTheme !== null;
-                const hadBlur = this._blurPanel !== null;
                 this._lookupCompanions();
-                if ((!hadTheme && this._userTheme) || (!hadBlur && this._blurPanel))
-                    this._queueApply();
+                // Other extensions finish the panel after we do. Apply again,
+                // and force a real restyle if the margins never landed.
+                this._queueApply(!this._marginsMatch());
             });
         this._panelBoxId = Main.layoutManager.panelBox.connect(
-            'child-added', () => this._queueApply());
+            'child-added', () => this._queueApply(true));
+        Main.panel.connectObject('style-changed', () => this._queueApply(false), this);
+        Main.layoutManager.connectObject('monitors-changed', () => this._queueApply(true), this);
+        St.ThemeContext.get_for_stage(global.stage).connectObject(
+            'changed', () => this._queueApply(true), this);
 
         this._retireFixedTheme();
-        this._apply();
+        this._apply(true);
+        this._scheduleSettle();
 
-        // Blur my Shell, Dash to Dock, and User Themes finish the panel after
-        // startup-complete. Re-apply then, plus one short timeout for their idles.
         if (Main.layoutManager._startingUp) {
             this._startupId = Main.layoutManager.connect('startup-complete', () => {
-                this._clearStartup();
-                this._onStartupReady();
+                this._disconnectStartup();
+                this._retireFixedTheme();
+                this._scheduleSettle();
             });
-        } else {
-            this._queueApply();
         }
     }
 
@@ -153,14 +155,11 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     disable() {
-        this._clearStartup();
+        this._settleGeneration += 1;
+        this._disconnectStartup();
         if (this._applyIdle) {
             GLib.source_remove(this._applyIdle);
             this._applyIdle = 0;
-        }
-        if (this._applyTimeout) {
-            GLib.source_remove(this._applyTimeout);
-            this._applyTimeout = 0;
         }
         if (this._panelBoxId) {
             Main.layoutManager.panelBox.disconnect(this._panelBoxId);
@@ -171,6 +170,9 @@ export default class FloatingTopBarExtension extends Extension {
             this._extensionStateId = 0;
         }
         this._settings?.disconnectObject(this);
+        Main.panel.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
+        St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
         this._settings = null;
 
         Main.panel.style = this._originalPanelStyle;
@@ -178,10 +180,9 @@ export default class FloatingTopBarExtension extends Extension {
 
         for (const [actor, style] of this._blurOriginalStyles ?? []) {
             try {
-                if (actor.get_parent())
-                    actor.style = style;
+                actor.style = style;
             } catch (error) {
-                console.warn(`floating-top-bar: could not restore blur style: ${error.message}`);
+                // The blur actor can already be destroyed during shell startup.
             }
         }
         this._blurOriginalStyles = null;
@@ -190,40 +191,47 @@ export default class FloatingTopBarExtension extends Extension {
         this._userTheme = null;
     }
 
-    _clearStartup() {
+    _disconnectStartup() {
         if (!this._startupId)
             return;
         Main.layoutManager.disconnect(this._startupId);
         this._startupId = 0;
     }
 
-    _onStartupReady() {
-        this._lookupCompanions();
-        this._retireFixedTheme();
-        this._apply();
-        this._queueApply();
-        if (this._applyTimeout)
-            GLib.source_remove(this._applyTimeout);
-        this._applyTimeout = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
-            this._applyTimeout = 0;
-            if (this._settings)
-                this._apply();
-            return GLib.SOURCE_REMOVE;
-        });
+    // Shell ignores a style assignment when the string is unchanged, and at
+    // login the first assignment happens before the panel and its blur exist.
+    // Keep forcing a real change until the margins are the ones in the settings.
+    _scheduleSettle() {
+        this._settleGeneration += 1;
+        const generation = this._settleGeneration;
+        for (const delay of [0, 150, 500, 1200, 2500]) {
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+                if (generation !== this._settleGeneration || !this._settings)
+                    return GLib.SOURCE_REMOVE;
+                this._apply(true);
+                if (this._marginsMatch())
+                    this._settleGeneration += 1;
+                return GLib.SOURCE_REMOVE;
+            });
+        }
     }
 
-    _queueApply() {
+    _queueApply(force) {
+        if (force)
+            this._applyForce = true;
         if (this._applyIdle)
             return;
         this._applyIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._applyIdle = 0;
+            const applyForce = this._applyForce;
+            this._applyForce = false;
             if (this._settings)
-                this._apply();
+                this._apply(applyForce);
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    _apply() {
+    _spec() {
         const top = this._settings.get_int('top-margin');
         const side = this._settings.get_int('side-margin');
         const bottom = this._settings.get_int('bottom-margin');
@@ -231,11 +239,39 @@ export default class FloatingTopBarExtension extends Extension {
         const shadow = this._settings.get_boolean('shadow')
             ? 'box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);'
             : 'box-shadow: none;';
-
-        Main.panel.style =
+        const css =
             `margin-top: ${top}px; margin-right: ${side}px; ` +
             `margin-bottom: ${bottom}px; margin-left: ${side}px; ` +
             `border-radius: ${radius}px; ${shadow}`;
+        return {top, side, bottom, radius, css};
+    }
+
+    _marginsMatch() {
+        if (!this._settings || typeof Main.panel.get_margin_top !== 'function')
+            return true;
+        const {top, side, bottom} = this._spec();
+        const close = (actual, expected) => Math.abs(actual - expected) < 0.5;
+        try {
+            return close(Main.panel.get_margin_top(), top) &&
+                close(Main.panel.get_margin_right(), side) &&
+                close(Main.panel.get_margin_bottom(), bottom) &&
+                close(Main.panel.get_margin_left(), side);
+        } catch (error) {
+            return true;
+        }
+    }
+
+    _apply(force = false) {
+        const {radius, css} = this._spec();
+        const styleMatches = Main.panel.style === css;
+        if (force || !styleMatches || !this._marginsMatch()) {
+            // Assigning the same string is ignored, so clear it before
+            // writing the real style. That is what a manual toggle does.
+            if (Main.panel.style)
+                Main.panel.style = '';
+            Main.panel.style = css;
+            Main.panel.queue_relayout();
+        }
 
         this._styleBlurWidgets(radius);
         this._syncBlurRadius(radius);
@@ -246,10 +282,16 @@ export default class FloatingTopBarExtension extends Extension {
         collectNamed(Main.layoutManager.panelBox, BLUR_WIDGET, found);
         const style = `border-radius: ${radius}px;`;
         for (const actor of found) {
-            if (!this._blurOriginalStyles.has(actor))
+            if (!this._blurOriginalStyles.has(actor)) {
                 this._blurOriginalStyles.set(actor, actor.style);
-            if (actor.style !== style)
-                actor.style = style;
+                actor.connect('destroy', () => this._blurOriginalStyles?.delete(actor));
+            }
+            try {
+                if (actor.style !== style)
+                    actor.style = style;
+            } catch (error) {
+                this._blurOriginalStyles.delete(actor);
+            }
         }
     }
 
