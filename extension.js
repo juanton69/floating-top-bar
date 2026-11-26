@@ -12,11 +12,35 @@ const FIXED_THEME_NAME = 'FloatingTopBar';
 const LIGHT_TEXT_CLASS = 'floating-top-bar-light-text';
 const DARK_TEXT_CLASS = 'floating-top-bar-dark-text';
 // White text on this gray still clears a rough 4.5:1 contrast. Above it, use dark text.
+// Opacity scales it, so a faint bar keeps light text.
 const DARK_TEXT_FROM = 46;
 const BLUR_UUID = 'blur-my-shell@aunetx';
 const USER_THEME_UUID = 'user-theme@gnome-shell-extensions.gcampax.github.com';
 const BLUR_WIDGET = 'bms-panel-blurred-widget';
 const TOP_BAR_PIPELINE = 'pipeline_top_bar';
+
+function clampInt(value, lower, upper) {
+    return Math.min(upper, Math.max(lower, Math.round(value)));
+}
+
+function parseHexColor(hex) {
+    const match = /^#([0-9a-f]{6})$/i.exec(String(hex ?? '').trim());
+    if (!match)
+        return [255, 255, 255];
+    const value = Number.parseInt(match[1], 16);
+    return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+// A centered box-shadow reads as a halo behind the bar. Intensity 0 omits it.
+function glowShadow(intensity, hex) {
+    if (intensity <= 0)
+        return null;
+    const [red, green, blue] = parseHexColor(hex);
+    const blur = Math.round(8 + intensity * 0.4);
+    const spread = Math.round(intensity * 0.14);
+    const alpha = (0.2 + 0.65 * (intensity / 100)).toFixed(2);
+    return `0 0 ${blur}px ${spread}px rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
 
 function settingsFromExtension(uuid, schemaId) {
     const extension = Main.extensionManager.lookup(uuid);
@@ -241,20 +265,30 @@ export default class FloatingTopBarExtension extends Extension {
         const side = this._settings.get_int('side-margin');
         const bottom = this._settings.get_int('bottom-margin');
         const radius = this._settings.get_int('corner-radius');
-        const shadow = this._settings.get_boolean('shadow')
-            ? 'box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);'
+        const layers = [];
+        if (this._settings.get_boolean('shadow'))
+            layers.push('0 4px 16px rgba(0, 0, 0, 0.38)');
+        const glow = glowShadow(
+            clampInt(this._settings.get_int('glow-intensity'), 0, 100),
+            this._settings.get_string('glow-color'));
+        if (glow)
+            layers.push(glow);
+        const shadow = layers.length
+            ? `box-shadow: ${layers.join(', ')};`
             : 'box-shadow: none;';
-        const lightness = Math.min(100, Math.max(0, this._settings.get_int('background-lightness')));
+        const lightness = clampInt(this._settings.get_int('background-lightness'), 0, 100);
+        const opacity = clampInt(this._settings.get_int('background-opacity'), 0, 100);
         const channel = Math.round(lightness * 255 / 100);
+        const alpha = (opacity / 100).toFixed(2);
         // Blur my Shell paints the panel with !important. An inline color
-        // without !important never wins, so the slider would do nothing.
+        // without !important never wins, so the sliders would do nothing.
         const background =
-            `background-color: rgb(${channel}, ${channel}, ${channel}) !important;`;
+            `background-color: rgba(${channel}, ${channel}, ${channel}, ${alpha}) !important;`;
         const css =
             `margin-top: ${top}px; margin-right: ${side}px; ` +
             `margin-bottom: ${bottom}px; margin-left: ${side}px; ` +
             `border-radius: ${radius}px; ${shadow} ${background}`;
-        return {top, side, bottom, radius, lightness, css};
+        return {top, side, bottom, radius, lightness, opacity, css};
     }
 
     _marginsMatch() {
@@ -273,7 +307,7 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _apply(force = false) {
-        const {radius, lightness, css} = this._spec();
+        const {radius, lightness, opacity, css} = this._spec();
         const styleMatches = Main.panel.style === css;
         if (force || !styleMatches || !this._marginsMatch()) {
             // Assigning the same string is ignored, so clear it before
@@ -284,13 +318,13 @@ export default class FloatingTopBarExtension extends Extension {
             Main.panel.queue_relayout();
         }
 
-        this._applyTextContrast(lightness);
+        this._applyTextContrast(lightness, opacity);
         this._styleBlurWidgets(radius);
         this._syncBlurRadius(radius);
     }
 
-    _applyTextContrast(lightness) {
-        const darkText = lightness >= DARK_TEXT_FROM;
+    _applyTextContrast(lightness, opacity) {
+        const darkText = lightness * (opacity / 100) >= DARK_TEXT_FROM;
         const add = darkText ? DARK_TEXT_CLASS : LIGHT_TEXT_CLASS;
         const remove = darkText ? LIGHT_TEXT_CLASS : DARK_TEXT_CLASS;
         if (Main.panel.has_style_class_name(remove))

@@ -1,7 +1,7 @@
 {
   "uuid": "floating-top-bar@juanton.local",
   "name": "Floating Top Bar",
-  "description": "Floats the top bar with rounded corners and a narrower width. Margins, corner radius, shadow, and background shade are in the extension settings.",
+  "description": "Floats the top bar with rounded corners and a narrower width. Margins, corner radius, shadow, background shade, opacity, and glow are in the extension settings.",
   "shell-version": ["51"],
   "version": 2,
   "version-name": "1.1",

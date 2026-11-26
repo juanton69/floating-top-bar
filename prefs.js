@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
@@ -8,8 +9,23 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 const KEYS = [
     'top-margin', 'side-margin', 'bottom-margin', 'corner-radius',
-    'shadow', 'background-lightness',
+    'shadow', 'background-lightness', 'background-opacity',
+    'glow-color', 'glow-intensity',
 ];
+
+function hexFromRgba(rgba) {
+    const byte = channel => Math.round(Math.min(1, Math.max(0, channel)) * 255)
+        .toString(16)
+        .padStart(2, '0');
+    return `#${byte(rgba.red)}${byte(rgba.green)}${byte(rgba.blue)}`;
+}
+
+function rgbaFromHex(hex) {
+    const rgba = new Gdk.RGBA();
+    if (!rgba.parse(hex))
+        rgba.parse('#ffffff');
+    return rgba;
+}
 
 function addSpin(group, settings, key, title, subtitle, lower, upper) {
     const row = new Adw.SpinRow({
@@ -38,8 +54,7 @@ function addSpin(group, settings, key, title, subtitle, lower, upper) {
     return row;
 }
 
-function addShadeSlider(group, settings) {
-    const key = 'background-lightness';
+function addScale(group, settings, key, title, subtitle) {
     const scale = new Gtk.Scale({
         orientation: Gtk.Orientation.HORIZONTAL,
         adjustment: new Gtk.Adjustment({
@@ -68,12 +83,39 @@ function addShadeSlider(group, settings) {
             scale.set_value(next);
     });
 
-    const row = new Adw.ActionRow({
-        title: 'Lightness',
-        subtitle: 'Drag left for a darker bar, right for a lighter one',
-    });
+    const row = new Adw.ActionRow({title, subtitle});
     row.add_suffix(scale);
     row.activatable_widget = scale;
+    group.add(row);
+}
+
+function addGlowColor(group, settings) {
+    const key = 'glow-color';
+    const button = new Gtk.ColorDialogButton({
+        dialog: new Gtk.ColorDialog({
+            title: 'Glow color',
+            with_alpha: false,
+        }),
+        rgba: rgbaFromHex(settings.get_string(key)),
+        valign: Gtk.Align.CENTER,
+    });
+    button.connect('notify::rgba', () => {
+        const next = hexFromRgba(button.get_rgba());
+        if (settings.get_string(key) !== next)
+            settings.set_string(key, next);
+    });
+    settings.connect(`changed::${key}`, () => {
+        const next = settings.get_string(key);
+        if (hexFromRgba(button.get_rgba()) !== next.toLowerCase())
+            button.set_rgba(rgbaFromHex(next));
+    });
+
+    const row = new Adw.ActionRow({
+        title: 'Color',
+        subtitle: 'Color of the halo behind the bar',
+    });
+    row.add_suffix(button);
+    row.activatable_widget = button;
     group.add(row);
 }
 
@@ -116,9 +158,21 @@ export default class FloatingTopBarPreferences extends ExtensionPreferences {
 
         const background = new Adw.PreferencesGroup({
             title: 'Background',
-            description: '0 is black and 100 is white. The clock and status icons switch color with the bar.',
+            description: 'Lightness runs from black to white. Opacity runs from clear to solid.',
         });
         page.add(background);
-        addShadeSlider(background, settings);
+        addScale(background, settings, 'background-lightness', 'Lightness',
+            'Drag left for a darker bar, right for a lighter one');
+        addScale(background, settings, 'background-opacity', 'Opacity',
+            'Drag left to let the desktop show through');
+
+        const glow = new Adw.PreferencesGroup({
+            title: 'Glow',
+            description: 'A colored halo behind the bar. Intensity 0 turns it off.',
+        });
+        page.add(glow);
+        addGlowColor(glow, settings);
+        addScale(glow, settings, 'glow-intensity', 'Intensity',
+            'Drag right for a stronger glow');
     }
 }
